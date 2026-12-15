@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JFET Analyzer Calculator</title>
+  <style>
+    body { font-family: Tahoma, Arial, sans-serif; margin: 20px; background:#f6fafc; color:#17344b; }
+    h1,h2 { color:#103658; margin: 0 0 10px; }
+    .grid { display:grid; grid-template-columns: 320px 1fr; gap:16px; align-items:start; }
+    .card { background:#fff; border:1px solid #d6e3ec; border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+    label { display:block; font-size:0.92rem; margin:8px 0 4px; }
+    input { width:100%; padding:8px; border:1px solid #bfd2df; border-radius:6px; box-sizing:border-box; }
+    button { margin-top:12px; padding:9px 12px; border:0; border-radius:6px; background:#07766e; color:#fff; font-weight:700; cursor:pointer; }
+    button:hover { background:#06645d; }
+    table { width:100%; border-collapse:collapse; font-size:0.93rem; }
+    th,td { border-bottom:1px solid #dbe7ef; padding:7px 8px; text-align:left; }
+    th { background:#eaf2f8; }
+    .ok { color:#0a6a3a; font-weight:700; }
+    .warn { color:#a65a2c; font-weight:700; }
+    .bad { color:#b42318; font-weight:700; }
+    .muted { color:#4f6778; font-size:0.92rem; }
+    canvas { width:100%; max-width:760px; height:420px; border:1px solid #d6e3ec; border-radius:8px; background:#fff; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    code { background:#eef3f7; padding:2px 4px; border-radius:4px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>JFET Analyzer (Interactive)</h1>
+    <p class="muted">หน้าเว็บช่วยคำนวณ/แสดงกราฟแบบโต้ตอบ (static HTML+JS) สำหรับเช็คค่าเร็ว ๆ — <b>source of truth สำหรับส่งแลบคือโค้ด Python</b> ใน <code>src/jfet_model.py</code> และ <code>src/self_bias.py</code></p>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>ใส่ค่า</h2>
+      <label>I_DSS (mA)</label><input id="idss" type="number" step="any" value="8">
+      <label>V_P (V, ต้องเป็นค่าลบ)</label><input id="vp" type="number" step="any" value="-4">
+      <label>V_DD (V)</label><input id="vdd" type="number" step="any" value="15">
+      <label>R_D (kΩ)</label><input id="rd" type="number" step="any" value="2">
+      <label>R_S (kΩ)</label><input id="rs" type="number" step="any" value="1">
+      <label>V_GS sweep step (V)</label><input id="step" type="number" step="any" value="0.1">
+      <button id="calcBtn">คำนวณ / อัปเดตกราฟ</button>
+      <p id="inputMsg" class="muted"></p>
+    </div>
+
+    <div class="card">
+      <h2>กราฟ Transfer + Self-Bias Load Line + Q-point</h2>
+      <canvas id="plot" width="760" height="420"></canvas>
+      <p class="muted">เส้นโค้ง = Shockley transfer, เส้นประ = self-bias line (<code>I_D = -V_GS/R_S</code>), จุดแดง = Q-point</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>ผล Self-Bias Q-point</h2>
+    <table>
+      <thead><tr><th>ค่า</th><th>ผลลัพธ์</th><th>หน่วย</th></tr></thead>
+      <tbody id="qTable"></tbody>
+    </table>
+    <p id="qStatus"></p>
+  </div>
+
+  <div class="card">
+    <h2>ตาราง Transfer (จุดสำคัญ)</h2>
+    <table>
+      <thead><tr><th>V_GS (V)</th><th>I_D (mA)</th><th>หมายเหตุ</th></tr></thead>
+      <tbody id="tTable"></tbody>
+    </table>
+  </div>
+
+<script>
+function num(id){ return Number(document.getElementById(id).value); }
+function fmt(v, d=6){ return Number.isFinite(v) ? v.toFixed(d) : '-'; }
+
+function shockleyId(idss, vp, vgs){
+  return idss * Math.pow(1 - (vgs / vp), 2);
+}
+
+function solveQ(idss, vp, vdd, rd, rs){
+  if (!(idss > 0)) return {ok:false, status:'invalid_input', message:'I_DSS ต้อง > 0 mA'};
+  if (!(vp < 0)) return {ok:false, status:'invalid_input', message:'V_P ต้อง < 0 V (N-channel)'};
+  if (!(vdd > 0)) return {ok:false, status:'invalid_input', message:'V_DD ต้อง > 0 V'};
+  if (!(rd >= 0)) return {ok:false, status:'invalid_input', message:'R_D ต้อง >= 0 kΩ'};
+  if (!(rs > 0)) return {ok:false, status:'invalid_input', message:'R_S ต้อง > 0 kΩ'};
+  // solve f(vgs)=shockley(vgs) - (-vgs/rs)=0 in [vp,0]
+  const f = (vgs) => shockleyId(idss, vp, vgs) - (-vgs/rs);
+  let lo = vp, hi = 0, flo = f(lo), fhi = f(hi);
+  let vgsq = null;
+  if (Math.abs(flo) < 1e-10) vgsq = lo;
+  else if (Math.abs(fhi) < 1e-10) vgsq = hi;
+  else if (flo * fhi > 0) {
+    return {ok:false, status:'warning_model_not_applicable', message:'ไม่พบรากในช่วง V_P <= V_GS <= 0'};
+  } else {
+    for (let i=0;i<200;i++){
+      const mid = (lo+hi)/2;
+      const fmid = f(mid);
+      if (Math.abs(fmid) < 1e-10 || (hi-lo)/2 < 1e-10){ vgsq = mid; break; }
+      if (flo * fmid < 0){ hi = mid; fhi = fmid; } else { lo = mid; flo = fmid; }
+    }
+    if (vgsq === null) vgsq = (lo+hi)/2;
+  }
+  const idq = shockleyId(idss, vp, vgsq);
+  const vs = idq * rs;
+  const vd = vdd - idq * rd;
+  const vds = vdd - idq * (rd + rs);
+  const satLimit = vgsq - vp;
+  const satOk = vds >= satLimit - 1e-9;
+  return {
+    ok: satOk,
+    status: satOk ? 'valid' : 'warning_model_not_applicable',
+    message: satOk ? 'Q-point อยู่ในช่วงฟิสิกส์และผ่านเงื่อนไข saturation' : 'ไม่ผ่านเงื่อนไข saturation (V_DS < V_GS - V_P) จึงไม่ใช่ Q-point ที่เชื่อถือได้',
+    idq, vgsq, vs, vd, vds, satLimit, satOk
+  };
+}
+
+function genCurve(idss, vp, step){
+  const points = [];
+  const start = vp;
+  const stop = 0;
+  const n = Math.max(1, Math.round((stop-start)/step));
+  for (let i=0;i<=n;i++){
+    let vgs = start + i*step;
+    if (vgs > 0) vgs = 0;
+    const id = (vgs <= vp) ? 0 : shockleyId(idss, vp, vgs);
+    points.push({vgs, id: Math.max(0,id)});
+    if (vgs >= 0) break;
+  }
+  if (points.length === 0 || Math.abs(points[points.length-1].vgs) > 1e-9) {
+    points.push({vgs:0, id:shockleyId(idss,vp,0)});
+  }
+  return points;
+}
+
+function draw(points, q, rs){
+  const canvas = document.getElementById('plot');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+  const pad = {l:60,r:20,t:20,b:50};
+  const xMin = Math.min(...points.map(p=>p.vgs), -1);
+  const xMax = 0.5;
+  const yMax = Math.max(...points.map(p=>p.id), q && Number.isFinite(q.idq)?q.idq:0, 1) * 1.15;
+  const yMin = 0;
+  const xToPx = x => pad.l + (x - xMin) * (W-pad.l-pad.r) / (xMax-xMin);
+  const yToPx = y => H-pad.b - (y - yMin) * (H-pad.t-pad.b) / (yMax-yMin);
+
+  // grid
+  ctx.strokeStyle = '#d9e6ef'; ctx.lineWidth = 1;
+  for(let i=0;i<=5;i++){
+    const yv = yMin + (yMax-yMin)*i/5;
+    const py = yToPx(yv); ctx.beginPath(); ctx.moveTo(pad.l,py); ctx.lineTo(W-pad.r,py); ctx.stroke();
+    ctx.fillStyle='#4f6778'; ctx.font='12px Tahoma'; ctx.fillText(yv.toFixed(1), 8, py+4);
+  }
+  for(let i=0;i<=6;i++){
+    const xv = xMin + (xMax-xMin)*i/6;
+    const px = xToPx(xv); ctx.beginPath(); ctx.moveTo(px,pad.t); ctx.lineTo(px,H-pad.b); ctx.stroke();
+    ctx.fillStyle='#4f6778'; ctx.font='12px Tahoma'; ctx.fillText(xv.toFixed(1), px-10, H-18);
+  }
+  // axes
+  ctx.strokeStyle='#547087'; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(pad.l,pad.t); ctx.lineTo(pad.l,H-pad.b); ctx.lineTo(W-pad.r,H-pad.b); ctx.stroke();
+  ctx.fillStyle='#103658'; ctx.font='13px Tahoma';
+  ctx.fillText('V_GS (V)', W/2-20, H-5);
+  ctx.save(); ctx.translate(16,H/2+20); ctx.rotate(-Math.PI/2); ctx.fillText('I_D (mA)',0,0); ctx.restore();
+
+  // transfer curve
+  ctx.strokeStyle='#07766e'; ctx.lineWidth=2;
+  ctx.beginPath();
+  points.forEach((p,i)=>{ const px=xToPx(p.vgs), py=yToPx(p.id); if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py); });
+  ctx.stroke();
+
+  // load line
+  if (rs > 0) {
+    ctx.strokeStyle='#4d7fa9'; ctx.lineWidth=1.8; ctx.setLineDash([6,4]);
+    ctx.beginPath();
+    points.forEach((p,i)=>{ const idLine = -p.vgs/rs; const px=xToPx(p.vgs), py=yToPx(idLine); if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py); });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // Q point
+  if (q && Number.isFinite(q.vgsq) && Number.isFinite(q.idq)) {
+    const px=xToPx(q.vgsq), py=yToPx(q.idq);
+    ctx.fillStyle='red'; ctx.beginPath(); ctx.arc(px,py,5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#7a2e1f'; ctx.font='13px Tahoma';
+    ctx.fillText(`Q (${q.vgsq.toFixed(2)} V, ${q.idq.toFixed(2)} mA)`, px+8, py-8);
+  }
+
+  // legend
+  ctx.font='12px Tahoma';
+  ctx.fillStyle='#07766e'; ctx.fillRect(W-260, 20, 14, 3); ctx.fillStyle='#17344b'; ctx.fillText('Transfer curve', W-240, 25);
+  ctx.strokeStyle='#4d7fa9'; ctx.setLineDash([6,4]); ctx.beginPath(); ctx.moveTo(W-260,40); ctx.lineTo(W-246,40); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle='#17344b'; ctx.fillText('Self-bias line', W-240, 44);
+  ctx.fillStyle='red'; ctx.beginPath(); ctx.arc(W-253,58,4,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#17344b'; ctx.fillText('Q-point', W-240, 62);
+}
+
+function render(){
+  const idss=num('idss'), vp=num('vp'), vdd=num('vdd'), rd=num('rd'), rs=num('rs'), step=Math.abs(num('step'))||0.1;
+  const msg = document.getElementById('inputMsg');
+  msg.textContent = '';
+
+  if (!(vp < 0) || !(idss > 0) || !(rs > 0) || !(vdd > 0) || !(rd >= 0)) {
+    msg.innerHTML = '<span class="bad">Input ไม่ถูกต้อง:</span> ต้องมี I_DSS>0, V_P<0, V_DD>0, R_D>=0, R_S>0';
+  }
+
+  const points = (vp < 0 && idss > 0) ? genCurve(idss, vp, step) : [];
+  const q = solveQ(idss, vp, vdd, rd, rs);
+  draw(points.length?points:[{vgs:-4,id:0},{vgs:0,id:0}], q.ok || q.status==='warning_model_not_applicable' ? q : null, rs);
+
+  const qTable = document.getElementById('qTable');
+  const rows = [];
+  if (q.idq !== undefined) {
+    rows.push(['I_DQ', fmt(q.idq,6), 'mA']);
+    rows.push(['V_GSQ', fmt(q.vgsq,6), 'V']);
+    rows.push(['V_S', fmt(q.vs,6), 'V']);
+    rows.push(['V_D', fmt(q.vd,6), 'V']);
+    rows.push(['V_DS', fmt(q.vds,6), 'V']);
+    rows.push(['Saturation limit (V_GS - V_P)', fmt(q.satLimit,6), 'V']);
+  } else {
+    rows.push(['-', q.message || 'คำนวณไม่ได้', '-']);
+  }
+  qTable.innerHTML = rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+  const qStatus = document.getElementById('qStatus');
+  const cls = q.status==='valid' ? 'ok' : (q.status==='warning_model_not_applicable' ? 'warn' : 'bad');
+  qStatus.innerHTML = `สถานะ: <span class="${cls}">${q.status}</span> — ${q.message}`;
+
+  // transfer key points
+  const tBody = document.getElementById('tTable');
+  if (vp < 0 && idss > 0) {
+    const testVgs = [0, vp/4, vp/2, 3*vp/4, vp];
+    tBody.innerHTML = testVgs.map(vgs => {
+      const id = (vgs <= vp) ? 0 : shockleyId(idss,vp,vgs);
+      const note = Math.abs(vgs) < 1e-9 ? 'V_GS=0 => I_D=I_DSS' : (Math.abs(vgs-vp)<1e-9 ? 'cutoff (V_GS=V_P)' : 'Shockley');
+      return `<tr><td>${vgs.toFixed(3)}</td><td>${id.toFixed(6)}</td><td>${note}</td></tr>`;
+    }).join('');
+  } else {
+    tBody.innerHTML = '<tr><td colspan="3">ใส่ I_DSS และ V_P ให้ถูกต้องเพื่อดูตาราง</td></tr>';
+  }
+}
+
+document.getElementById('calcBtn').addEventListener('click', render);
+render();
+</script>
+</body>
+</html>

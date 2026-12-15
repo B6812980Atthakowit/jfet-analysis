@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JFET Analyzer Report</title>
+  <style>
+    body { font-family: Tahoma, Arial, sans-serif; margin: 24px; color: #17344b; background: #f6fafc; }
+    .card { background: #fff; border: 1px solid #d6e3ec; border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+    h1 { margin: 0 0 6px; color: #103658; }
+    h2 { margin: 0 0 10px; color: #103658; font-size: 1.1rem; }
+    p { margin: 6px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+    th, td { border-bottom: 1px solid #dbe7ef; padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #eaf2f8; color: #103658; }
+    .ok { color: #0a6a3a; font-weight: 700; }
+    .warn { color: #a65a2c; font-weight: 700; }
+    .muted { color: #4f6778; }
+    img { max-width: 100%; height: auto; border: 1px solid #d6e3ec; border-radius: 8px; background: #fff; }
+    code { background: #eef3f7; padding: 2px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>JFET Analyzer Report</h1>
+    <p class="muted">รายงานผลจากการรัน <code>python main.py</code> (N-channel JFET, Shockley + Self-Bias) — หน้าเว็บนี้เป็นการแสดงผลแบบ static ไม่มีการคำนวณในหน้าเว็บ</p>
+  </div>
+
+  <div class="card">
+    <h2>กราฟ Transfer Characteristic</h2>
+    <p>เงื่อนไข: <code>I_DSS = 8 mA</code>, <code>V_P = -4 V</code>, ช่วง <code>V_GS = -4 V ถึง 0 V</code></p>
+    <img src="transfer_curve.png" alt="JFET transfer curve ID vs VGS" />
+  </div>
+
+  <div class="card">
+    <h2>ตารางค่า Transfer (จุดตรวจสอบ)</h2>
+    <table>
+      <thead>
+        <tr><th>Case</th><th>Input</th><th>Expected</th><th>Observed</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>J1</td><td>I_DSS=8 mA, V_P=-4 V, V_GS=0 V</td><td>I_D = 8.0 mA</td><td>I_D = 8.0000 mA</td><td class="ok">PASS</td></tr>
+        <tr><td>J2</td><td>I_DSS=8 mA, V_P=-4 V, V_GS=-4 V</td><td>I_D ≈ 0 mA (cutoff)</td><td>I_D = 0.0000 mA</td><td class="ok">PASS (cutoff)</td></tr>
+        <tr><td>J3</td><td>I_DSS=8 mA, V_P=-4 V, V_GS=-2 V</td><td>I_D = 2.0 mA</td><td>I_D = 2.0000 mA</td><td class="ok">PASS</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>ตารางค่า Self-Bias Q-point</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Case</th><th>Input</th><th>I_DQ (mA)</th><th>V_GSQ (V)</th><th>V_S (V)</th><th>V_D (V)</th><th>V_DS (V)</th><th>Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>J4</td>
+          <td>V_DD=15V, R_D=2kΩ, R_S=1kΩ, I_DSS=8mA, V_P=-4V</td>
+          <td>2.000000</td><td>-2.000000</td><td>2.000000</td><td>11.000000</td><td>9.000000</td>
+          <td class="ok">PASS (valid, saturation OK)</td>
+        </tr>
+        <tr>
+          <td>J5</td>
+          <td>V_DD=6V, R_D=2kΩ, R_S=1kΩ, I_DSS=8mA, V_P=-4V</td>
+          <td>2.000000</td><td>-2.000000</td><td>2.000000</td><td>2.000000</td><td>0.000000</td>
+          <td class="warn">WARNING (V_DS &lt; V_GS - V_P, model not applicable)</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="muted">หมายเหตุ: J5 มีจุดตัดสมการเหมือน J4 แต่ไม่ผ่านเงื่อนไข saturation (<code>V_DS = 0V &lt; 2V</code>) จึงไม่ใช่ Q-point ที่เชื่อถือได้</p>
+  </div>
+</body>
+</html>
