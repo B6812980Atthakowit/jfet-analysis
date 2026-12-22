@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Lab 06 — FET Bias & Q-Point Analyzer: JFET, d-MOSFET, e-MOSFET (EE01–EE09)" />
+  <title>ENG29 2121 · Lab 06 — FET Bias &amp; Q-Point Analyzer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="shell">
+      <p class="overline">ENG29 2121 · COMPUTER PROGRAMMING FOR ELECTRICAL ENGINEERS</p>
+      <h1>Lab 06 · FET Bias &amp; Q-Point Analyzer
+        <small>ต่อยอดจาก Lab 05 (JFET Analyzer) · N-channel DC Bias · EE01–EE09</small>
+      </h1>
+      <p class="hero-meta">หน่วยที่ใช้ตลอดระบบ: <b>V, kΩ, mA</b> (และ <b>K ใน mA/V²</b>) · คำนวณจาก Input ปัจจุบันทุกครั้งที่ปรับค่า</p>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section id="setup" class="card">
+      <h2><span class="step">1</span> เลือกกรณีอ้างอิง / ชนิด FET / วงจรไบอัส</h2>
+      <p class="muted">กดปุ่ม EE01–EE09 เพื่อโหลดชุดค่าอ้างอิง หรือเลือก Device–Bias แล้วปรับพารามิเตอร์เองได้ทันที</p>
+      <div id="casePresets" class="presets" role="group" aria-label="ชุดค่าอ้างอิง EE01–EE09"></div>
+      <div class="selectors">
+        <label>
+          <span>ชนิด FET</span>
+          <select id="deviceSelect">
+            <option value="jfet">JFET (N-channel)</option>
+            <option value="dmosfet">d-MOSFET (N-channel)</option>
+            <option value="emosfet">e-MOSFET (N-channel)</option>
+          </select>
+        </label>
+        <label>
+          <span>รูปแบบวงจรไบอัส</span>
+          <select id="biasSelect">
+            <option value="fixed">Fixed Bias</option>
+            <option value="self">Self-Bias</option>
+            <option value="divider">Voltage-Divider Bias</option>
+            <option value="feedback">Drain-to-Gate Feedback Bias</option>
+          </select>
+        </label>
+        <button id="resetBtn" class="btn secondary" type="button">รีเซ็ตเป็นค่าอ้างอิง</button>
+      </div>
+      <div id="caseInfo" class="notice info"></div>
+    </section>
+
+    <div class="layout">
+      <section id="params" class="card">
+        <h2><span class="step">2</span> พารามิเตอร์ทางไฟฟ้า</h2>
+        <p class="muted">แสดงเฉพาะค่าที่เกี่ยวข้องกับวงจรที่เลือก · แก้แล้วผลและกราฟอัปเดตทันที</p>
+        <div id="paramFields" class="param-grid"></div>
+        <p id="inputMsg" class="input-msg" aria-live="polite"></p>
+      </section>
+
+      <section id="results" class="card">
+        <h2><span class="step">3</span> ผล Q-Point และ Operating Status</h2>
+        <div id="statusBanner" class="status-banner" role="status"></div>
+        <table class="result-table">
+          <thead><tr><th>ค่าทางวิศวกรรม</th><th>ผลลัพธ์</th><th>หน่วย</th></tr></thead>
+          <tbody id="qTable"></tbody>
+        </table>
+        <div id="checksBox" class="checks"></div>
+        <details id="stepsBox">
+          <summary>สมการที่ใช้ ขั้นตอนแทนค่า และ Physical Root</summary>
+          <ol id="stepsList"></ol>
+        </details>
+      </section>
+    </div>
+
+    <section id="schematic" class="card">
+      <h2><span class="step">4</span> วงจรไบอัส (Schematic)</h2>
+      <p class="muted">สัญลักษณ์อุปกรณ์และการต่อขา G / D / S สอดคล้องกับชนิด FET และสมการที่ใช้คำนวณ</p>
+      <div id="schematicHost" class="schematic-host">โมดูล Schematic จะถูกโหลดในขั้นถัดไป</div>
+    </section>
+
+    <section id="graphs" class="card">
+      <h2><span class="step">5</span> กราฟวิศวกรรม</h2>
+      <div class="graph-grid">
+        <figure class="graph-card">
+          <figcaption><b>A · Transfer Characteristic × Bias Line</b><br />
+            <span class="muted">แกน <code>V_GS (V)</code> และ <code>I_D (mA)</code> — จุดตัดคือ (V_GSQ, I_DQ)</span>
+          </figcaption>
+          <canvas id="transferCanvas" width="760" height="440" aria-label="Transfer characteristic และ bias line"></canvas>
+          <p id="transferLegend" class="legend"></p>
+        </figure>
+        <figure class="graph-card">
+          <figcaption><b>B · DC Drain Load Line + Q</b><br />
+            <span class="muted">แกน <code>V_DS (V)</code> และ <code>I_D (mA)</code> — ตรวจความสัมพันธ์ V_DS–I_D และขอบเขต Saturation</span>
+          </figcaption>
+          <canvas id="loadLineCanvas" width="760" height="440" aria-label="DC drain load line และจุด Q"></canvas>
+          <p id="loadLineLegend" class="legend"></p>
+        </figure>
+      </div>
+    </section>
+
+    <section id="selftest" class="card">
+      <h2><span class="step">6</span> ตรวจสอบความถูกต้องภายในระบบ (Self-test)</h2>
+      <p class="muted">ทดสอบ EE01–EE09, Sensitivity, Cutoff และ Model Limit เทียบกับค่าอ้างอิงที่คำนวณจากสมการ</p>
+      <button id="selfTestBtn" class="btn" type="button">รัน Self-test</button>
+      <div id="selfTestResult" class="selftest-result"></div>
+    </section>
+  </main>
+
+  <footer class="shell">
+    <p>ENG29 2121 · Lab 06 · Student-designed Web Interface · อ้างอิงสมการจากใบงาน Lab 06 และโค้ด Lab 05 (<code>src/jfet_model.py</code>, <code>src/self_bias.py</code>)</p>
+  </footer>
+
+  <script src="cases.js"></script>
+  <script src="fet_engine.js"></script>
+  <script src="schematic.js?v=9"></script>
+  <script src="graphs.js"></script>
+  <script src="selftest.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
