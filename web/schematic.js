@@ -3,9 +3,9 @@
  *   - The entire device body is drawn INSIDE a circle.
  *   - Three leads pass THROUGH and extend OUTSIDE the circle:
  *       Gate (left, with PN arrow pointing IN for JFET), Drain (top), Source (bottom).
- *   JFET      : solid rectangular channel + ORANGE PN arrow pointing INTO channel (no oxide)
- *   d-MOSFET  : TEAL insulated gate plate + SOLID rectangular channel
- *   e-MOSFET  : TEAL insulated gate plate + BROKEN 3-block rectangular channel
+ *   JFET      : vertical channel bar + D/S arms + ORANGE PN arrow pointing IN on Gate lead (no oxide)
+ *   d-MOSFET  : TEAL insulated gate plate + SOLID vertical channel bar + D/S arms + substrate arrow
+ *   e-MOSFET  : TEAL insulated gate plate + BROKEN 3-segment vertical channel + D/S arms + substrate arrow
  * The badge repeats the same circle-enclosed symbol for instant comparison.
  * Wiring follows the exact relations used by fet_engine.js.
  */
@@ -82,31 +82,76 @@
   /** Device body drawn inside the circle.
    *  gateStart : x where the external G lead enters (outside/through the circle)
    *  plateX    : x of insulated gate plate (MOSFET)
-   *  arrowSize : half-width of the orange PN arrow (JFET)
-   *  x         : centre of the rectangular channel body
+   *  arrowSize : arrow scale (used for JFET inward PN arrowhead)
+   *  x         : centre x of Drain/Source lead axis
    */
   function symbolGeometry(device, x, yTop, yBot, yG, gateStart, plateX, arrowSize, boxW, borderW) {
     const th = THEME[device];
     const L = x - boxW / 2;
     let s = '';
     if (device === 'jfet') {
-      s += box(L, yTop, boxW, yBot - yTop, th.fill, th.channel, borderW);
-      s += wire('M' + gateStart + ' ' + yG + ' H' + (L - arrowSize - 1), C.orange, borderW * 0.75);
-      s += '<path d="M' + (L - 1) + ' ' + yG +
-           ' L' + (L - arrowSize - 1) + ' ' + (yG - arrowSize * 0.75) +
-           ' L' + (L - arrowSize - 1) + ' ' + (yG + arrowSize * 0.75) + ' Z" fill="' + C.orange + '"/>';
+      // Standard N-channel JFET symbol: vertical channel bar with slightly extending ends,
+      // horizontal D/S arms from the bar to the vertical D/S axis, and Gate lead with inward arrow.
+      const barX = x - boxW * 0.57;
+      const armDy = (yBot - yTop) * 0.14;
+      const leadW = borderW * 0.75;
+      const aLen = arrowSize * 0.5;
+      const aHalf = arrowSize * 0.24;
+      const tipX = barX - arrowSize * 0.55;
+
+      // Drain arm (top) & Source arm (bottom)
+      s += wire('M' + x + ' ' + yTop + ' V' + (yTop + armDy) + ' H' + barX, C.wire, leadW);
+      s += wire('M' + barX + ' ' + (yBot - armDy) + ' H' + x + ' V' + yBot, C.wire, leadW);
+      // Vertical channel bar
+      s += '<path d="M' + barX + ' ' + yTop + ' V' + yBot +
+           '" fill="none" stroke="' + th.channel + '" stroke-width="' + (borderW * 1.35) + '" stroke-linecap="butt"/>';
+      // Gate lead + inward-pointing PN arrow
+      s += wire('M' + gateStart + ' ' + yG + ' H' + barX, C.wire, leadW);
+      s += '<path d="M' + tipX + ' ' + yG +
+           ' L' + (tipX - aLen) + ' ' + (yG - aHalf) +
+           ' L' + (tipX - aLen) + ' ' + (yG + aHalf) + ' Z" fill="' + C.orange + '"/>';
     } else {
-      s += wire('M' + gateStart + ' ' + yG + ' H' + plateX, C.teal, borderW * 0.75);
-      s += '<path d="M' + plateX + ' ' + (yTop + 6) + ' V' + (yBot - 6) +
+      // Standard N-channel MOSFET symbol: insulated gate plate + oxide gap +
+      // vertical channel (solid for d-MOSFET, 3 segments for e-MOSFET) +
+      // D/S horizontal arms + substrate-to-source link with inward N-channel arrow.
+      const barX = plateX + (x - plateX) * 0.34;
+      const H = yBot - yTop;
+      const armDy = H * 0.14;
+      const leadW = borderW * 0.75;
+      const aLen = arrowSize * 0.42;
+      const aHalf = arrowSize * 0.21;
+      const tipX = barX + arrowSize * 0.14;
+
+      // Insulated Gate lead + vertical gate plate
+      s += wire('M' + gateStart + ' ' + yG + ' H' + plateX, C.teal, leadW);
+      s += '<path d="M' + plateX + ' ' + (yTop + armDy * 0.5) + ' V' + (yBot - armDy * 0.5) +
            '" fill="none" stroke="' + C.teal + '" stroke-width="' + borderW + '" stroke-linecap="square"/>';
+
+      // Drain arm (top), Source arm (bottom), and Substrate-to-Source link (middle)
+      s += wire('M' + x + ' ' + yTop + ' V' + (yTop + armDy) + ' H' + barX, C.wire, leadW);
+      s += wire('M' + barX + ' ' + (yBot - armDy) + ' H' + x + ' V' + yBot, C.wire, leadW);
+      s += wire('M' + barX + ' ' + yG + ' H' + x + ' V' + (yBot - armDy), C.wire, leadW * 0.85);
+      // Inward-pointing substrate arrow (pointing left toward channel for N-channel)
+      s += '<path d="M' + tipX + ' ' + yG +
+           ' L' + (tipX + aLen) + ' ' + (yG - aHalf) +
+           ' L' + (tipX + aLen) + ' ' + (yG + aHalf) + ' Z" fill="' + th.channel + '"/>';
+      s += '<circle cx="' + x + '" cy="' + (yBot - armDy) + '" r="' + (leadW * 1.1) + '" fill="' + C.wire + '"/>';
+
+      // Channel bar: continuous (d-MOSFET) or 3 broken segments (e-MOSFET)
       if (device === 'dmosfet') {
-        s += box(L, yTop, boxW, yBot - yTop, th.fill, th.channel, borderW);
+        s += '<path d="M' + barX + ' ' + (yTop + armDy * 0.3) + ' V' + (yBot - armDy * 0.3) +
+             '" fill="none" stroke="' + th.channel + '" stroke-width="' + (borderW * 1.35) + '" stroke-linecap="butt"/>';
       } else {
-        const seg = (yBot - yTop) / 3;
-        const bh = seg * 0.6;
-        s += box(L, yTop, boxW, bh, th.fill, th.channel, borderW) +
-             box(L, yTop + seg * 1.2, boxW, bh, th.fill, th.channel, borderW) +
-             box(L, yBot - bh, boxW, bh, th.fill, th.channel, borderW);
+        const segTop1 = yTop + armDy * 0.3;
+        const segBot1 = yTop + H * 0.33;
+        const segTop2 = yG - H * 0.12;
+        const segBot2 = yG + H * 0.12;
+        const segTop3 = yBot - H * 0.33;
+        const segBot3 = yBot - armDy * 0.3;
+        s += '<path d="M' + barX + ' ' + segTop1 + ' V' + segBot1 +
+             ' M' + barX + ' ' + segTop2 + ' V' + segBot2 +
+             ' M' + barX + ' ' + segTop3 + ' V' + segBot3 +
+             '" fill="none" stroke="' + th.channel + '" stroke-width="' + (borderW * 1.35) + '" stroke-linecap="butt"/>';
       }
     }
     return s;
@@ -121,7 +166,7 @@
     s += wire('M' + x + ' 125 V' + yTop);          // Drain lead: outside -> through circle -> channel
     s += wire('M' + x + ' ' + yBot + ' V315');     // Source lead: channel -> through circle -> outside
     s += symbolGeometry(device, x, yTop, yBot, yG, 290, 360, 28, 28, 3.2); // Gate lead crosses circle
-    s += txt(280, 124, th.short + ' (N-channel)', { anchor: 'end', size: 14.5, bold: true, fill: th.stroke });
+    s += txt(505, 146, th.short + ' (N-channel)', { anchor: 'start', size: 14.5, bold: true, fill: th.stroke });
     s += txt(275, 174, 'G', { anchor: 'end', size: 15, bold: true, fill: th.stroke });
     s += txt(432, 128, 'D', { size: 15, bold: true, fill: C.teal });
     s += txt(432, 306, 'S', { size: 15, bold: true, fill: C.teal });
@@ -167,7 +212,7 @@
     s += '<circle cx="140" cy="70" r="24" fill="#fff" stroke="' + C.wire + '" stroke-width="2.4"/>';
     s += txt(140, 67, '+', { anchor: 'middle', size: 16, bold: true, fill: C.orange });
     s += txt(140, 85, '−', { anchor: 'middle', size: 14, fill: C.wire });
-    s += txt(108, 74, 'V_DD = ' + f(p.vdd) + ' V', { anchor: 'end', size: 13.5, bold: true });
+    s += txt(176, 58, 'V_DD = ' + f(p.vdd) + ' V', { anchor: 'start', size: 13.5, bold: true });
     s += wire('M164 70 H410');
     s += wire('M140 94 V115');
     s += ground(140, 115);
